@@ -1,0 +1,32 @@
+version = 0.1
+
+[default]
+[default.global.parameters]
+stack_name = "film-tracker-dev"
+region = "eu-west-2"
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+parameter_overrides = "Environment=\"dev\" FrontendCallbackURL=\"https://film.jsmth.co.uk/callback\" FrontendLogoutURL=\"https://film.jsmth.co.uk\" CognitoDomainPrefix=\"film-tracker-dev-jsmth-co-uk\" CustomDomain=\"film.jsmth.co.uk\" HostedZoneId=\"Z2FLHDZ60M9TTT\" CertificateArn=\"arn:aws:acm:us-east-1:124390805808:certificate/745bd7d4-fb3e-43b2-b3eb-c69645c3b6c8\""
+s3_prefix = "film-tracker-dev"
+image_repositories = []
+
+[prod]
+[prod.global.parameters]
+stack_name = "film-tracker-prod"
+
+[prod.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+region = "eu-west-2"
+parameter_overrides = [
+    "Environment=prod",
+    "CognitoDomainPrefix=film-tracker-prod-YOUR-UNIQUE-ID"
+]

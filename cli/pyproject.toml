@@ -1,0 +1,35 @@
+[project]
+name = "film-tracker-cli"
+version = "0.1.0"
+description = "CLI for the Film Tracker API"
+requires-python = ">=3.11"
+dependencies = [
+    "requests>=2.31.0",
+    "click>=8.1.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.0",
+    "black>=26.0.0",
+]
+
+# ─── Ruff ─────────────────────────────────────────────────────────────────────
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+# E501 — line too long (black handles wrapping)
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["auth", "client", "config"]
+
+# ─── Black ────────────────────────────────────────────────────────────────────
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]

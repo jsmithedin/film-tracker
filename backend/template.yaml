@@ -1,0 +1,621 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Film Tracker - Single User Film Photography Tracker
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - prod
+    Description: Environment name
+  
+  FrontendCallbackURL:
+    Type: String
+    Default: http://localhost:5173/callback
+    Description: Cognito callback URL for frontend
+  
+  FrontendLogoutURL:
+    Type: String
+    Default: http://localhost:5173
+    Description: Cognito logout URL for frontend
+
+  CLICallbackURL:
+    Type: String
+    Default: http://localhost:9876/callback
+    Description: Cognito callback URL for the CLI (ft login)
+  
+  CognitoDomainPrefix:
+    Type: String
+    Description: Unique prefix for Cognito hosted UI domain
+
+  CustomDomain:
+    Type: String
+    Default: film.jsmth.co.uk
+    Description: Custom domain for the frontend
+
+  HostedZoneId:
+    Type: String
+    Default: Z2FLHDZ60M9TTT
+    Description: Route53 Hosted Zone ID for the custom domain
+
+  CertificateArn:
+    Type: String
+    Description: ACM Certificate ARN from cert stack (must be in us-east-1)
+
+Globals:
+  Function:
+    Timeout: 30
+    Runtime: python3.12
+    MemorySize: 512
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref FilmTrackerTable
+        ENVIRONMENT: !Ref Environment
+        USER_POOL_ID: !Ref UserPool
+        USER_POOL_CLIENT_ID: !Ref UserPoolClient
+
+Resources:
+  # DynamoDB Table
+  FilmTrackerTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub FilmTracker-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+        - AttributeName: GSI2PK
+          AttributeType: S
+        - AttributeName: GSI2SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI2
+          KeySchema:
+            - AttributeName: GSI2PK
+              KeyType: HASH
+            - AttributeName: GSI2SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Application
+          Value: FilmTracker
+
+  # Cognito User Pool
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub FilmTracker-${Environment}
+      AutoVerifiedAttributes:
+        - email
+      UsernameAttributes:
+        - email
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Required: true
+          Mutable: false
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      UserPoolTags:
+        Environment: !Ref Environment
+        Application: FilmTracker
+
+  # Cognito User Pool Domain
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref CognitoDomainPrefix
+      UserPoolId: !Ref UserPool
+
+  # Cognito User Pool Client
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub FilmTracker-${Environment}-client
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - email
+        - openid
+        - profile
+      AllowedOAuthFlowsUserPoolClient: true
+      CallbackURLs:
+        - !Ref FrontendCallbackURL
+        - !Ref CLICallbackURL
+      LogoutURLs:
+        - !Ref FrontendLogoutURL
+      SupportedIdentityProviders:
+        - COGNITO
+      PreventUserExistenceErrors: ENABLED
+
+  # Lambda Function
+  FilmTrackerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub FilmTracker-${Environment}
+      CodeUri: src/
+      Handler: app.main.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FilmTrackerTable
+      Events:
+        # Reference endpoints
+        GetAllRefs:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/all
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        ListCameras:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/cameras
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        CreateCamera:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/cameras
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        UpdateCamera:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/cameras/{cameraId}
+            Method: PUT
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        DeleteCamera:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/cameras/{cameraId}
+            Method: DELETE
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        ListLenses:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/lenses
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        CreateLens:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/lenses
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        UpdateLens:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/lenses/{lensId}
+            Method: PUT
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        DeleteLens:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/lenses/{lensId}
+            Method: DELETE
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        ListFilms:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/films
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        CreateFilm:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/films
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        UpdateFilm:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/films/{filmId}
+            Method: PUT
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        DeleteFilm:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/films/{filmId}
+            Method: DELETE
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        ListDevelopers:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/developers
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        CreateDeveloper:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/developers
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        UpdateDeveloper:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/developers/{developerId}
+            Method: PUT
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        DeleteDeveloper:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/refs/developers/{developerId}
+            Method: DELETE
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        # Shoot endpoints
+        ListShoots:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/shoots
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        CreateShoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/shoots
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        GetShoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/shoots/{shootId}
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        UpdateShoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/shoots/{shootId}
+            Method: PUT
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        DeleteShoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/shoots/{shootId}
+            Method: DELETE
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        ListShootsByCamera:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/shoots/by-camera/{cameraId}
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        ListShootsByFilm:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/shoots/by-film/{filmId}
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        # Stock endpoints
+        ListStock:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/stock
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        UpdateStock:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/stock/{filmId}
+            Method: PUT
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        ReconcileStock:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/stock/reconcile
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        
+        # Dashboard endpoints
+        GetDashboardSummary:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/dash/summary
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+
+  # HTTP API
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref Environment
+      CorsConfiguration:
+        AllowOrigins:
+          - http://localhost:5173
+          - http://localhost:3000
+          - !Sub https://${CustomDomain}
+        AllowHeaders:
+          - authorization
+          - content-type
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+          - OPTIONS
+        MaxAge: 600
+      Auth:
+        Authorizers:
+          CognitoAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+              audience:
+                - !Ref UserPoolClient
+
+  # S3 Bucket for Frontend
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub film-tracker-frontend-${Environment}-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Application
+          Value: FilmTracker
+
+  # CloudFront Origin Access Control
+  CloudFrontOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub FilmTracker-OAC-${Environment}
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  # CloudFront Distribution
+  CloudFrontDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        Origins:
+          - Id: S3Origin
+            DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+            OriginAccessControlId: !GetAtt CloudFrontOAC.Id
+        DefaultCacheBehavior:
+          TargetOriginId: S3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          CachedMethods:
+            - GET
+            - HEAD
+          ForwardedValues:
+            QueryString: false
+            Cookies:
+              Forward: none
+          Compress: true
+          DefaultTTL: 86400
+          MaxTTL: 31536000
+          MinTTL: 0
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 300
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 300
+        Aliases:
+          - !Ref CustomDomain
+        PriceClass: PriceClass_100
+        ViewerCertificate:
+          AcmCertificateArn: !Ref CertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Application
+          Value: FilmTracker
+
+  # S3 Bucket Policy for CloudFront OAC
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Statement:
+          - Sid: AllowCloudFrontServicePrincipal
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub ${FrontendBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${CloudFrontDistribution}
+
+  CustomDomainRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref CustomDomain
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt CloudFrontDistribution.DomainName
+        EvaluateTargetHealth: false
+        HostedZoneId: Z2FDTNDATAQYW2  # CloudFront's fixed hosted zone ID
+
+Outputs:
+  ApiEndpoint:
+    Description: HTTP API Gateway endpoint URL
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}
+    Export:
+      Name: !Sub ${AWS::StackName}-ApiEndpoint
+  
+  UserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref UserPool
+    Export:
+      Name: !Sub ${AWS::StackName}-UserPoolId
+  
+  UserPoolClientId:
+    Description: Cognito User Pool Client ID
+    Value: !Ref UserPoolClient
+    Export:
+      Name: !Sub ${AWS::StackName}-UserPoolClientId
+  
+  UserPoolDomain:
+    Description: Cognito Hosted UI Domain
+    Value: !Sub https://${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com
+    Export:
+      Name: !Sub ${AWS::StackName}-UserPoolDomain
+  
+  TableName:
+    Description: DynamoDB Table Name
+    Value: !Ref FilmTrackerTable
+    Export:
+      Name: !Sub ${AWS::StackName}-TableName
+  
+  CloudFrontURL:
+    Description: CloudFront Distribution URL
+    Value: !Sub https://${CloudFrontDistribution.DomainName}
+    Export:
+      Name: !Sub ${AWS::StackName}-CloudFrontURL
+  
+  FrontendBucketName:
+    Description: S3 Bucket for Frontend
+    Value: !Ref FrontendBucket
+    Export:
+      Name: !Sub ${AWS::StackName}-FrontendBucket
+
+  CustomDomainURL:
+    Description: Custom domain URL
+    Value: !Sub https://${CustomDomain}
+    Export:
+      Name: !Sub ${AWS::StackName}-CustomDomainURL

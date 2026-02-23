@@ -1,0 +1,104 @@
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  /* Backgrounds */
+  --bg-base: #0e0c09;
+  --bg-surface: #191510;
+  --bg-elevated: #211c15;
+  --bg-input: #28221a;
+
+  /* Accent palette — silver/white */
+  --accent: #d8d8d8;
+  --accent-light: #f2f2f2;
+  --accent-dim: #606060;
+  --accent-glow: rgba(220, 220, 220, 0.06);
+  --accent-border: rgba(220, 220, 220, 0.18);
+
+  /* Text */
+  --text-primary: #ede3c8;
+  --text-secondary: #a08860;
+  --text-muted: #6a5838;
+
+  /* Danger — deep red */
+  --red: #872828;
+  --red-light: #a83838;
+  --red-glow: rgba(135, 40, 40, 0.18);
+
+  /* Borders */
+  --border: rgba(90, 72, 36, 0.22);
+  --border-strong: rgba(220, 220, 220, 0.18);
+
+  /* Typography */
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-mono: 'IBM Plex Mono', 'Courier New', monospace;
+}
+
+html {
+  background-color: var(--bg-base);
+}
+
+body {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-primary);
+  background-color: var(--bg-base);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100vh;
+}
+
+/* Film grain overlay */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.04;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 300 300' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 240px 240px;
+}
+
+button {
+  cursor: pointer;
+  font-family: var(--font-mono);
+}
+
+input, select, textarea {
+  font-family: var(--font-mono);
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+}
+
+/* Keyframes */
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pulse-accent {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}

@@ -1,0 +1,27 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: ACM Certificate for Film Tracker - MUST be deployed in us-east-1 for CloudFront
+
+Parameters:
+  CustomDomain:
+    Type: String
+    Default: film.jsmth.co.uk
+  HostedZoneId:
+    Type: String
+    Default: Z2FLHDZ60M9TTT
+
+Resources:
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref CustomDomain
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref CustomDomain
+          HostedZoneId: !Ref HostedZoneId
+
+Outputs:
+  CertificateArn:
+    Description: ACM Certificate ARN - use as CertificateArn parameter in the main stack
+    Value: !Ref Certificate
+    Export:
+      Name: film-tracker-certificate-arn
